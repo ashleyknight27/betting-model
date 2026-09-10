@@ -253,10 +253,7 @@
 </div>
 
 <script>
-// API key removed from client code on purpose — it now lives only in
-// Netlify's environment variables. All odds requests go through the
-// odds-proxy function instead of calling The Odds API directly.
-const PROXY_BASE = "https://thelocklabsports.com/.netlify/functions/odds-proxy";
+const API_KEY = "cae31fb94aeb37f1af9fce0ae86b898b";
 let activeSport = "baseball_mlb";
 let currentPlays = [];
 
@@ -489,7 +486,7 @@ function buildMarketGroups() {
 async function fetchPeriodMarketsForGame(game, periodMarketsToCheck, slotInfo) {
   if (!periodMarketsToCheck.length) return [];
   const marketKeys = periodMarketsToCheck.map(m => m[0]).join(",");
-  const url = `${PROXY_BASE}?sport=${activeSport}&eventId=${game.id}&markets=${marketKeys}`;
+  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/events/${game.id}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
@@ -555,7 +552,7 @@ function processPlayerProps(game, propsResponse, slotInfo) {
 
 async function fetchPropsForGame(game, slotInfo) {
   const marketKeys = NFL_PROP_MARKETS.map(m => m[0]).join(",");
-  const url = `${PROXY_BASE}?sport=${activeSport}&eventId=${game.id}&markets=${marketKeys}`;
+  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/events/${game.id}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
@@ -774,7 +771,7 @@ async function runModel() {
 
   const { full: fullMarkets, period: periodMarkets } = buildMarketGroups();
   const marketKeys = fullMarkets.map(m => m[0]).join(",");
-  const url = `${PROXY_BASE}?sport=${activeSport}&markets=${marketKeys}`;
+  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
 
   try {
     const res = await fetch(url);
