@@ -58,6 +58,8 @@
   }
   .market-btn input { accent-color: #00E5A0; }
   .market-btn.active { background: rgba(0,229,160,0.1); border-color: #00E5A0; color: #00E5A0; }
+  button.market-btn { font-family: inherit; }
+  .day-label { flex-shrink: 0; align-self: center; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; color: #3A5A8A; margin-right: 2px; }
   .run-btn {
     margin: 16px; width: calc(100% - 32px); padding: 16px;
     border-radius: 14px; border: none;
@@ -227,6 +229,13 @@
     <label class="market-btn" id="m-props"><input type="checkbox" id="cb-props"> 🏈 Player Props</label>
   </div>
 
+  <div class="market-tabs" id="day-row">
+    <span class="day-label">GAMES:</span>
+    <button class="market-btn day-btn active" data-day="today">Today</button>
+    <button class="market-btn day-btn" data-day="tomorrow">Tomorrow</button>
+    <button class="market-btn day-btn" data-day="all">All upcoming</button>
+  </div>
+
   <button class="run-btn" id="run-btn" onclick="runModel()">Run Model</button>
   <div class="status-bar" id="status-bar"></div>
   <div id="results"></div>
@@ -253,8 +262,32 @@
 </div>
 
 <script>
-const API_KEY = "cae31fb94aeb37f1af9fce0ae86b898b";
+// API key removed from client code on purpose — it now lives only in
+// Netlify's environment variables. All odds requests go through the
+// odds-proxy function instead of calling The Odds API directly.
+const PROXY_BASE = "https://thelocklabsports.com/.netlify/functions/odds-proxy";
 let activeSport = "baseball_mlb";
+let activeDay = "today";
+
+// ── DAY FILTER ──
+// The odds feed returns every upcoming game (days or weeks out).
+// These helpers keep the slate to the day you pick, in your own time zone.
+function localDayKey(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+function inSelectedDay(commenceTime) {
+  if (activeDay === "all") return true;
+  const target = new Date();
+  if (activeDay === "tomorrow") target.setDate(target.getDate() + 1);
+  return localDayKey(new Date(commenceTime)) === localDayKey(target);
+}
+function gameWhen(commenceTime) {
+  const d = new Date(commenceTime);
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  if (localDayKey(d) === localDayKey(new Date())) return "Today " + time;
+  if (localDayKey(d) === localDayKey(tomorrow)) return "Tomorrow " + time;
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + " " + time;
+}
+function dayName() { return activeDay === "today" ? "today" : activeDay === "tomorrow" ? "tomorrow" : "upcoming"; }
 let currentPlays = [];
 
 document.getElementById("date-display").textContent = new Date().toLocaleDateString("en-US", {
@@ -303,6 +336,16 @@ document.querySelectorAll(".sport-btn").forEach(btn => {
   });
 });
 updateSportUI();
+
+document.querySelectorAll(".day-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".day-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    activeDay = btn.dataset.day;
+    document.getElementById("results").innerHTML = "";
+    showStatus("", "");
+  });
+});
 
 document.getElementById("cb-totals").addEventListener("change", e => {
   document.getElementById("m-totals").classList.toggle("active", e.target.checked);
@@ -416,9 +459,7 @@ function processMarket(game, marketKey, marketLabel, slotInfo) {
         pick: outcome.name + pointLabel,
         marketLabel,
         sharpOdds, bestOdds, bestBook, edge, rating, slotInfo,
-        time: new Date(game.commence_time).toLocaleTimeString("en-US", {
-          hour: "numeric", minute: "2-digit", timeZoneName: "short"
-        })
+        time: gameWhen(game.commence_time)
       });
     }
   }
@@ -486,7 +527,7 @@ function buildMarketGroups() {
 async function fetchPeriodMarketsForGame(game, periodMarketsToCheck, slotInfo) {
   if (!periodMarketsToCheck.length) return [];
   const marketKeys = periodMarketsToCheck.map(m => m[0]).join(",");
-  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/events/${game.id}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
+  const url = `${PROXY_BASE}?sport=${activeSport}&eventId=${game.id}&markets=${marketKeys}`;
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
@@ -540,9 +581,7 @@ function processPlayerProps(game, propsResponse, slotInfo) {
           pick: `${playerName}: ${outcome.name}${pointLabel} ${marketLabel}`,
           marketLabel: "Prop · " + marketLabel,
           sharpOdds, bestOdds, bestBook, edge, rating, slotInfo,
-          time: new Date(game.commence_time).toLocaleTimeString("en-US", {
-            hour: "numeric", minute: "2-digit", timeZoneName: "short"
-          })
+          time: gameWhen(game.commence_time)
         });
       }
     }
@@ -552,7 +591,7 @@ function processPlayerProps(game, propsResponse, slotInfo) {
 
 async function fetchPropsForGame(game, slotInfo) {
   const marketKeys = NFL_PROP_MARKETS.map(m => m[0]).join(",");
-  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/events/${game.id}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
+  const url = `${PROXY_BASE}?sport=${activeSport}&eventId=${game.id}&markets=${marketKeys}`;
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
@@ -577,7 +616,7 @@ function renderPlays(plays) {
   }
 
   let html = `
-    <div class="count-badge">${plays.length} QUALIFYING PLAY${plays.length > 1 ? "S" : ""}</div>
+    <div class="count-badge">${plays.length} QUALIFYING PLAY${plays.length > 1 ? "S" : ""} · ${dayName().toUpperCase()}</div>
     <div class="legend">
       <div class="legend-item"><div class="legend-dot" style="background:#00E5A0"></div>A = 7%+</div>
       <div class="legend-item"><div class="legend-dot" style="background:#4FC3F7"></div>B+ = 5-7%</div>
@@ -771,7 +810,7 @@ async function runModel() {
 
   const { full: fullMarkets, period: periodMarkets } = buildMarketGroups();
   const marketKeys = fullMarkets.map(m => m[0]).join(",");
-  const url = `https://api.the-odds-api.com/v4/sports/${activeSport}/odds/?apiKey=${API_KEY}&regions=us&markets=${marketKeys}&oddsFormat=american&bookmakers=draftkings,fanduel,betmgm,bovada,betonlineag,mybookieag`;
+  const url = `${PROXY_BASE}?sport=${activeSport}&markets=${marketKeys}`;
 
   try {
     const res = await fetch(url);
@@ -796,9 +835,18 @@ async function runModel() {
       }
       throw new Error("API error " + res.status + (apiDetail ? ": " + apiDetail : ""));
     }
-    const data = await res.json();
-    if (!data.length) {
+    const allGames = await res.json();
+    if (!allGames.length) {
       showStatus("No games on the slate for this sport right now.", "info");
+      return;
+    }
+    // Keep only games that haven't started yet and fall on the chosen day.
+    // Live games are skipped: in-game odds swing too fast for this model.
+    const now = Date.now();
+    const data = allGames.filter(g => new Date(g.commence_time).getTime() > now && inSelectedDay(g.commence_time));
+    if (!data.length) {
+      const hint = activeDay === "all" ? "" : " Tap Tomorrow or All upcoming to look ahead.";
+      showStatus(`No games left ${dayName()} for this sport.${hint}`, "info");
       return;
     }
 
@@ -828,7 +876,7 @@ async function runModel() {
     plays = plays.sort((a, b) => b.edge - a.edge);
 
     if (!plays.length) {
-      showStatus("Games found, but nothing cleared the edge threshold right now. Check back closer to kickoff.", "info");
+      showStatus(`${data.length} game${data.length > 1 ? "s" : ""} ${dayName()}, but nothing cleared the edge threshold right now. Check back closer to game time.`, "info");
     } else {
       renderPlays(plays);
     }
